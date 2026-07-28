@@ -1,0 +1,97 @@
+# 88bi8 CRM — Nginx example (placeholders only)
+# Copy to sites-available / conf.d and replace YOUR_* values before use.
+# Do not put real domains, certificate paths, DB passwords, or JWT secrets here.
+
+# Optional upstream for the NestJS process (binds to loopback only)
+upstream 88bi8_crm_api {
+    server 127.0.0.1:3000;
+    keepalive 32;
+}
+
+# -----------------------------------------------------------------------------
+# HTTP → HTTPS redirect (enable after TLS is ready)
+# -----------------------------------------------------------------------------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name YOUR_ADMIN_HOST;
+
+    # ACME challenge placeholder (optional)
+    # location /.well-known/acme-challenge/ {
+    #     root /var/www/letsencrypt;
+    # }
+
+    return 301 https://$host$request_uri;
+}
+
+# -----------------------------------------------------------------------------
+# HTTPS — Admin SPA + /api reverse proxy
+# -----------------------------------------------------------------------------
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name YOUR_ADMIN_HOST;
+
+    # TLS placeholders — replace with real certificate paths on the server
+    ssl_certificate     /etc/nginx/ssl/YOUR_ADMIN_HOST/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/YOUR_ADMIN_HOST/privkey.pem;
+    # ssl_protocols TLSv1.2 TLSv1.3;
+    # ssl_prefer_server_ciphers on;
+
+    # Align with Server JSON_BODY_LIMIT / URLENCODED_BODY_LIMIT default (1mb)
+    client_max_body_size 1m;
+
+    # Admin production build via release symlink (placeholder)
+    # Nginx root should point at CURRENT_LINK (see release-admin.sh.example)
+    root /var/www/YOUR_ADMIN_CURRENT_LINK;
+    index index.html;
+
+    # Basic static asset caching (hashed Vite assets under /assets/)
+    location /assets/ {
+        try_files $uri =404;
+        access_log off;
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800, immutable";
+    }
+
+    location ~* \.(?:js|css|png|jpg|jpeg|gif|svg|ico|webp|woff2?)$ {
+        try_files $uri =404;
+        access_log off;
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800";
+    }
+
+    # NestJS API (Server must listen on 127.0.0.1:3000 only — not public)
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+
+        # Optional: do not buffer large JSON responses unnecessarily
+        proxy_buffering on;
+    }
+
+    # Vue Router history mode — SPA fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Notes (not active config)
+# -----------------------------------------------------------------------------
+# - Server env (on the Node host, not in Nginx):
+#     NODE_ENV=production
+#     TRUST_PROXY=1
+#     CORS_ORIGIN=https://YOUR_ADMIN_HOST
+#     PORT=3000
+#     # Inject database URL and JWT secret via secure env / secret manager only
+# - Health checks (through Nginx):
+#     GET /api/health/live
+#     GET /api/health/ready
+# - Miniapp: use https://YOUR_API_HOST/api (or same host /api) and register
+#   the HTTPS API host in WeChat request 合法域名. Never use localhost in release.

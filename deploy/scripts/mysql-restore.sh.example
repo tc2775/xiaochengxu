@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# 88bi8 CRM — MySQL restore example (env-driven, interactive confirm)
+# Usage: DB_NAME=... MYSQL_CNF=... ./mysql-restore.sh.example /path/to/backup.sql.gz
+# Does NOT auto-provision or remove schemas. Does NOT print passwords.
+
+set -euo pipefail
+
+log() {
+  printf '[88bi8-restore] %s\n' "$*" >&2
+}
+
+die() {
+  log "ERROR: $*"
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+DB_NAME="${DB_NAME:-}"
+MYSQL_CNF="${MYSQL_CNF:-}"
+BACKUP_FILE="${1:-}"
+
+[[ -n "$DB_NAME" ]] || die "DB_NAME is required"
+[[ -n "$MYSQL_CNF" ]] || die "MYSQL_CNF is required"
+[[ -n "$BACKUP_FILE" ]] || die "usage: $0 /path/to/backup.sql.gz"
+[[ -f "$MYSQL_CNF" ]] || die "MYSQL_CNF file not found"
+[[ -r "$MYSQL_CNF" ]] || die "MYSQL_CNF is not readable"
+[[ -f "$BACKUP_FILE" ]] || die "backup file not found: ${BACKUP_FILE}"
+[[ -r "$BACKUP_FILE" ]] || die "backup file not readable: ${BACKUP_FILE}"
+
+case "$BACKUP_FILE" in
+  *.sql.gz) ;;
+  *) die "backup file must end with .sql.gz" ;;
+esac
+
+require_cmd mysql
+require_cmd gzip
+
+log "target database: ${DB_NAME}"
+log "backup file: ${BACKUP_FILE}"
+log "WARNING: restore overwrites data in the target database."
+log "Save an extra backup of the current database before continuing."
+log "Type exactly the following to confirm:"
+log "  RESTORE ${DB_NAME}"
+
+confirm=""
+IFS= read -r confirm || true
+expected="RESTORE ${DB_NAME}"
+if [[ "$confirm" != "$expected" ]]; then
+  die "confirmation mismatch; restore aborted"
+fi
+
+log "restoring..."
+
+# Credentials only via defaults-extra-file; stream gunzip into mysql
+gzip -dc "$BACKUP_FILE" | mysql --defaults-extra-file="$MYSQL_CNF"
+
+log "restore finished for db=${DB_NAME}"
+exit 0

@@ -1,0 +1,50 @@
+# 88bi8 CRM Server — systemd unit example (placeholders only)
+# Copy to /etc/systemd/system/88bi8-crm-server.service and replace YOUR_* values.
+# Do not put real secrets, domains, or host-specific paths in the repository copy.
+#
+# Requires a dedicated non-root user (example name: YOUR_APP_USER).
+# Start command matches server/package.json: "start:prod": "node dist/main"
+
+[Unit]
+Description=88bi8 CRM NestJS API Server
+Documentation=file:///YOUR_APP_ROOT/deploy/README.md
+After=network.target
+# Optional: wait for MySQL if it runs on the same host
+# After=network.target mysql.service
+# Wants=mysql.service
+
+[Service]
+Type=simple
+User=YOUR_APP_USER
+Group=YOUR_APP_GROUP
+WorkingDirectory=/YOUR_APP_ROOT/server
+
+# Production env file (chmod 600; owned by YOUR_APP_USER). See 88bi8-crm-server.env.example
+EnvironmentFile=/YOUR_ENV_FILE_PATH
+
+# Explicit production mode (also set in EnvironmentFile)
+Environment=NODE_ENV=production
+
+# Matches package.json script "start:prod"
+ExecStart=/usr/bin/npm run start:prod
+
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+KillSignal=SIGTERM
+KillMode=mixed
+
+# Basic hardening — keep WorkingDirectory / node_modules / Prisma readable
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+# Logging: journald only; application must not log secrets
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=88bi8-crm-server
+
+[Install]
+WantedBy=multi-user.target

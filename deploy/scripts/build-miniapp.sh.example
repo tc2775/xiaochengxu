@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# 88bi8 CRM — WeChat miniapp production build example (env-driven)
+# Copy to a secure host path, chmod 700. Does not upload to WeChat.
+# Do not hardcode AppID, real API hosts, tokens, or secrets.
+#
+# Required env:
+#   APP_DIR      repo root containing miniapp/
+#   OUTPUT_DIR   destination for dist/build/mp-weixin copy (must be a safe path)
+
+set -Eeuo pipefail
+
+log() {
+  printf '[88bi8-miniapp-build] %s\n' "$*" >&2
+}
+
+die() {
+  log "ERROR: $*"
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+is_private_or_loopback_host() {
+  local host="$1"
+  [[ "$host" == "localhost" ]] && return 0
+  [[ "$host" == "127.0.0.1" ]] && return 0
+  [[ "$host" =~ ^10\. ]] && return 0
+  [[ "$host" =~ ^192\.168\. ]] && return 0
+  [[ "$host" =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\. ]] && return 0
+  return 1
+}
+
+assert_safe_output_dir() {
+  local out="$1"
+  local app="$2"
+  local mini="$3"
+
+  [[ -n "$out" ]] || die "OUTPUT_DIR is empty"
+  [[ "$out" != "/" ]] || die "OUTPUT_DIR must not be /"
+  [[ "$out" != "$app" ]] || die "OUTPUT_DIR must not equal APP_DIR"
+  [[ "$out" != "$mini" ]] || die "OUTPUT_DIR must not be the miniapp source directory"
+
+  local abs_out abs_home abs_app abs_mini parent base
+  parent="$(dirname -- "$out")"
+  base="$(basename -- "$out")"
+  [[ -n "$base" && "$base" != "/" && "$base" != "." && "$base" != ".." ]] \
+    || die "OUTPUT_DIR basename is invalid"
+  [[ "$parent" != "/" || "$base" != "" ]] || die "OUTPUT_DIR must not be /"
+
+  if [[ -d "$parent" ]]; then
+    abs_out="$(cd -- "$parent" && pwd)/${base}"
+  else
+    abs_out="${out}"
+  fi
+
+  abs_home="${HOME:-}"
+  abs_app="$(cd -- "$app" && pwd)"
+  abs_mini="$(cd -- "$mini" && pwd)"
+
+  if [[ -n "$abs_home" ]]; then
+    if [[ "$abs_out" == "$abs_home" || "$abs_out" == "${abs_home}/" ]]; then
+      die "OUTPUT_DIR must not be the user home directory"
+    fi
+  fi
+
+  [[ "$abs_out" != "$abs_app" ]] || die "OUTPUT_DIR must not equal APP_DIR"
+  [[ "$abs_out" != "$abs_mini" ]] || die "OUTPUT_DIR must not be miniapp source"
+  [[ "$abs_out" != "/" ]] || die "OUTPUT_DIR must not resolve to /"
+
+  case "$abs_out" in
+    /bin|/boot|/dev|/etc|/lib|/lib64|/proc|/root|/run|/sbin|/sys|/usr|/var)
+      die "OUTPUT_DIR points at a system directory"
+      ;;
+  esac
+}
+
+scan_artifact_secrets() {
+  local dir="$1"
+  local pattern
+  local hits
+
+  for pattern in \
+    'localhost:3000' \
+    '127.0.0.1' \
+    'JWT_SECRET' \
+    'DATABASE_URL' \
+    'mysql://' \
+    'eyJhbGciOi' \
+    'Bearer eyJ' \
+    'tenantId:' \
+    '123456'
+  do
+    hits="$(grep -R --binary-files=without-match -F -l -- "$pattern" "$dir" 2>/dev/null || true)"
+    if [[ -n "$hits" ]]; then
+      # Base64 alphabet contains digits 0123456789 — ignore lone digit-run hits inside charset tables
+      if [[ "$pattern" == "123456" ]]; then
+        local real=0
+        local f
+        while IFS= read -r f; do
+          [[ -z "$f" ]] && continue
+          if grep -F -- "$pattern" "$f" | grep -Fv -- '0123456789' >/dev/null 2>&1; then
+            real=1
+            break
+          fi
+        done <<<"$hits"
+        [[ "$real" -eq 0 ]] && continue
+      fi
+      die "forbidden pattern '${pattern}' found in build output"
+    fi
+  done
+}
+
+APP_DIR="${APP_DIR:-}"
+OUTPUT_DIR="${OUTPUT_DIR:-}"
+
+[[ -n "$APP_DIR" ]] || die "APP_DIR is required"
+[[ -n "$OUTPUT_DIR" ]] || die "OUTPUT_DIR is required"
+
+MINIAPP_DIR="${APP_DIR%/}/miniapp"
+[[ -d "$MINIAPP_DIR" ]] || die "APP_DIR/miniapp does not exist"
+[[ -f "$MINIAPP_DIR/package.json" ]] || die "miniapp/package.json not found"
+[[ -f "$MINIAPP_DIR/.env.production" ]] || die "miniapp/.env.production not found"
+
+require_cmd npm
+require_cmd node
+require_cmd cp
+require_cmd mkdir
+require_cmd rm
+require_cmd grep
+require_cmd date
+require_cmd sed
+
+assert_safe_output_dir "$OUTPUT_DIR" "$APP_DIR" "$MINIAPP_DIR"
+
+# Load VITE_API_BASE_URL from .env.production without printing secrets
+API_BASE=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  case "$line" in
+    ''|\#*) continue ;;
+    VITE_API_BASE_URL=*)
+      API_BASE="${line#VITE_API_BASE_URL=}"
+      API_BASE="${API_BASE%\"}"
+      API_BASE="${API_BASE#\"}"
+      API_BASE="${API_BASE%\'}"
+      API_BASE="${API_BASE#\'}"
+      API_BASE="$(printf '%s' "$API_BASE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      ;;
+  esac
+done <"$MINIAPP_DIR/.env.production"
+
+[[ -n "$API_BASE" ]] || die "VITE_API_BASE_URL is not configured in .env.production"
+[[ "$API_BASE" =~ ^https:// ]] || die "VITE_API_BASE_URL must use HTTPS"
+
+API_HOST="$(printf '%s' "$API_BASE" | sed -E 's#^https://([^/]+)/.*#\1#; s#^https://([^/]+)$#\1#')"
+[[ -n "$API_HOST" ]] || die "unable to parse API host from VITE_API_BASE_URL"
+if is_private_or_loopback_host "$API_HOST"; then
+  die "VITE_API_BASE_URL must not use localhost, 127.0.0.1, or private LAN hosts"
+fi
+
+BUILD_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+TYPECHECK_STATUS="fail"
+BUILD_STATUS="fail"
+
+log "build start at ${BUILD_STARTED_AT}"
+log "api_host=${API_HOST}"
+
+cd "$MINIAPP_DIR"
+
+log "npm ci"
+npm ci
+
+log "npm run type-check"
+npm run type-check
+TYPECHECK_STATUS="ok"
+
+log "npm run build:mp-weixin"
+npm run build:mp-weixin
+BUILD_STATUS="ok"
+
+ARTIFACT_DIR="${MINIAPP_DIR}/dist/build/mp-weixin"
+[[ -f "${ARTIFACT_DIR}/app.json" ]] || die "build artifact missing: dist/build/mp-weixin/app.json"
+
+log "scanning artifacts for forbidden strings"
+scan_artifact_secrets "$ARTIFACT_DIR"
+
+log "copying artifacts to OUTPUT_DIR"
+mkdir -p "$OUTPUT_DIR"
+# Clear only OUTPUT_DIR contents (directory itself already validated)
+find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+cp -a -- "${ARTIFACT_DIR}/." "${OUTPUT_DIR}/"
+[[ -f "${OUTPUT_DIR}/app.json" ]] || die "OUTPUT_DIR missing app.json after copy"
+
+BUILD_FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+log "build success"
+log "built_at=${BUILD_FINISHED_AT}"
+log "api_host=${API_HOST}"
+log "artifact_dir=dist/build/mp-weixin"
+log "output_ready=yes"
+log "type_check=${TYPECHECK_STATUS}"
+log "build=${BUILD_STATUS}"
+
+printf 'built_at=%s\napi_host=%s\nartifact=dist/build/mp-weixin\ntype_check=%s\nbuild=%s\n' \
+  "$BUILD_FINISHED_AT" "$API_HOST" "$TYPECHECK_STATUS" "$BUILD_STATUS"
+
+exit 0

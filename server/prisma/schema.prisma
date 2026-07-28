@@ -1,0 +1,336 @@
+// 88bi8 SaaS CRM — Prisma schema (MySQL)
+// Task 16: multi-tenant SaaS foundation
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== Enums ====================
+
+enum TenantStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  SALES
+  SERVICE
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum CustomerSource {
+  WECHAT // 微信
+  AD // 广告
+  ORGANIC // 自然流量
+}
+
+enum CustomerLevel {
+  A
+  B
+  C
+}
+
+enum CustomerStatus {
+  POTENTIAL // 潜在
+  FOLLOWING // 跟进中
+  DEAL // 成交
+  LOST // 流失
+}
+
+enum ProductStatus {
+  ON_SALE
+  OFF_SALE
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  REFUND
+}
+
+enum PlanStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum BillingOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  CLOSED
+}
+
+enum BillingOrderType {
+  PURCHASE
+  RENEWAL
+}
+
+// ==================== Models ====================
+
+/// 租户（企业商户）
+model Tenant {
+  id           Int          @id @default(autoincrement())
+  name         String       @db.VarChar(100)
+  logo         String?      @db.VarChar(255)
+  contactName  String?      @db.VarChar(50)
+  contactPhone String?      @db.VarChar(20)
+  status       TenantStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  users         User[]
+  customers     Customer[]
+  followRecords FollowRecord[]
+  salesProfiles SalesProfile[]
+  products      Product[]
+  orders        Order[]
+  operationLogs OperationLog[]
+  subscription  Subscription?
+  billingOrders BillingOrder[]
+
+  @@map("tenants")
+}
+
+/// 系统用户
+model User {
+  id        Int        @id @default(autoincrement())
+  tenantId  Int
+  username  String     @unique @db.VarChar(50)
+  password  String     @db.VarChar(255)
+  name      String     @db.VarChar(50)
+  avatar    String?    @db.VarChar(255)
+  phone     String?    @db.VarChar(20)
+  openid    String?    @unique @db.VarChar(64)
+  role      UserRole   @default(SALES)
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  customers     Customer[]     @relation("CustomerOwner")
+  followRecords FollowRecord[] @relation("FollowOperator")
+  salesProfile  SalesProfile?
+  salesOrders   Order[]        @relation("OrderSales")
+  operationLogs OperationLog[]
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+/// 后台操作记录
+model OperationLog {
+  id          Int      @id @default(autoincrement())
+  tenantId    Int
+  userId      Int
+  module      String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  description String   @db.VarChar(500)
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("operation_logs")
+}
+
+/// 客户
+model Customer {
+  id        Int            @id @default(autoincrement())
+  tenantId  Int
+  name      String         @db.VarChar(100)
+  phone     String         @db.VarChar(20)
+  source    CustomerSource
+  level     CustomerLevel  @default(C)
+  status    CustomerStatus @default(POTENTIAL)
+  ownerId   Int
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  owner         User           @relation("CustomerOwner", fields: [ownerId], references: [id])
+  followRecords FollowRecord[]
+  orders        Order[]
+
+  @@index([tenantId])
+  @@index([ownerId])
+  @@index([phone])
+  @@map("customers")
+}
+
+/// 客户跟进记录
+model FollowRecord {
+  id         Int      @id @default(autoincrement())
+  tenantId   Int
+  customerId Int
+  content    String   @db.Text
+  operatorId Int
+  createdAt  DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  operator User     @relation("FollowOperator", fields: [operatorId], references: [id])
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([operatorId])
+  @@map("follow_records")
+}
+
+/// 销售资料（扩展 User）
+model SalesProfile {
+  id            Int      @id @default(autoincrement())
+  tenantId      Int
+  userId        Int      @unique
+  department    String   @db.VarChar(100)
+  customerCount Int      @default(0)
+  orderCount    Int      @default(0)
+  salesAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("sales_profiles")
+}
+
+/// 商品
+model Product {
+  id        Int           @id @default(autoincrement())
+  tenantId  Int
+  name      String        @db.VarChar(100)
+  price     Decimal       @db.Decimal(12, 2)
+  stock     Int           @default(0)
+  status    ProductStatus @default(ON_SALE)
+  createdAt DateTime      @default(now())
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([tenantId])
+  @@map("products")
+}
+
+/// 订单
+model Order {
+  id         Int         @id @default(autoincrement())
+  tenantId   Int
+  orderNo    String      @unique @db.VarChar(32)
+  customerId Int
+  salesId    Int
+  amount     Decimal     @db.Decimal(12, 2)
+  status     OrderStatus @default(PENDING)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  tenant   Tenant      @relation(fields: [tenantId], references: [id])
+  customer Customer    @relation(fields: [customerId], references: [id])
+  sales    User        @relation("OrderSales", fields: [salesId], references: [id])
+  items    OrderItem[]
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([salesId])
+  @@index([status])
+  @@map("orders")
+}
+
+/// 订单商品明细
+model OrderItem {
+  id        Int     @id @default(autoincrement())
+  orderId   Int
+  productId Int
+  quantity  Int
+  price     Decimal @db.Decimal(12, 2)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+/// SaaS 套餐
+model Plan {
+  id            Int        @id @default(autoincrement())
+  name          String     @unique @db.VarChar(50)
+  description   String?    @db.VarChar(255)
+  price         Decimal    @db.Decimal(12, 2)
+  customerLimit Int        @default(0)
+  userLimit     Int        @default(0)
+  status        PlanStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  subscriptions Subscription[]
+  billingOrders BillingOrder[]
+
+  @@map("plans")
+}
+
+/// 企业订阅（每个租户一条）
+model Subscription {
+  id        Int                @id @default(autoincrement())
+  tenantId  Int                @unique
+  planId    Int
+  startAt   DateTime
+  endAt     DateTime
+  status    SubscriptionStatus @default(ACTIVE)
+  autoRenew Boolean            @default(false)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@index([planId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+/// 套餐购买计费订单
+model BillingOrder {
+  id         Int                @id @default(autoincrement())
+  orderNo    String             @unique @db.VarChar(64)
+  tenantId   Int
+  planId     Int
+  amount     Decimal            @db.Decimal(12, 2)
+  status     BillingOrderStatus @default(PENDING)
+  type       BillingOrderType   @default(PURCHASE)
+  renewalKey String?            @unique @db.VarChar(128)
+  payChannel String?            @db.VarChar(32)
+  paidAt     DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@index([tenantId])
+  @@index([planId])
+  @@index([status])
+  @@map("billing_orders")
+}

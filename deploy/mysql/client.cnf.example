@@ -1,0 +1,11 @@
+# 88bi8 CRM — MySQL client defaults (placeholders only)
+# Copy to a secure path (e.g. /etc/88bi8/mysql-client.cnf), replace YOUR_* values,
+# then: chmod 600 and restrict ownership to the deploy user.
+# Never commit a file that contains a real password.
+# Scripts must pass --defaults-extra-file=... (not -pPASSWORD on the CLI).
+
+[client]
+host=YOUR_DB_HOST
+port=3306
+user=YOUR_DB_USER
+password=YOUR_DB_PASSWORD

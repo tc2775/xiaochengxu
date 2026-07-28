@@ -1,0 +1,147 @@
+# 88bi8 SaaS CRM — build verify + Prisma migrate deploy on ephemeral MySQL
+# Does not seed, run API tests, build Docker, or deploy.
+
+name: verify
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Server / Admin / Miniapp
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # CI compile-only placeholders — not production secrets; do not echo
+      DATABASE_URL: mysql://ci_user:ci_password@127.0.0.1:3306/ci_database
+      JWT_SECRET: ci-only-placeholder-secret-not-for-production
+      NODE_ENV: test
+      TZ: Asia/Shanghai
+      CORS_ORIGIN: https://example.invalid
+      TRUST_PROXY: "false"
+      VITE_API_BASE_URL: https://example.invalid/api
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Install admin dependencies
+        working-directory: admin
+        run: npm ci
+
+      - name: Install miniapp dependencies
+        working-directory: miniapp
+        run: npm ci
+
+      - name: Verify project
+        run: npm run verify
+
+  migration-check:
+    name: Prisma migrate deploy (MySQL 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_DATABASE: ci_database
+          MYSQL_USER: ci_user
+          MYSQL_PASSWORD: ci_password
+          MYSQL_ROOT_PASSWORD: ci_root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    env:
+      # Ephemeral Actions MySQL only — not production; do not echo
+      DATABASE_URL: mysql://ci_user:ci_password@127.0.0.1:3306/ci_database
+      NODE_ENV: test
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Prisma validate
+        working-directory: server
+        run: npx prisma validate
+
+      - name: Prisma generate
+        working-directory: server
+        run: npx prisma generate
+
+      - name: Prisma migrate deploy
+        working-directory: server
+        run: npx prisma migrate deploy
+
+      - name: Prisma migrate status
+        working-directory: server
+        run: npx prisma migrate status
+
+  dependency-audit:
+    name: Production dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Install admin dependencies
+        working-directory: admin
+        run: npm ci
+
+      - name: Install miniapp dependencies
+        working-directory: miniapp
+        run: npm ci
+
+      # Honest strict audit — expected to fail while vite GHSA-fx2h residual remains.
+      # Logs must stay truthful; do not treat continue-on-error as "zero vulns".
+      - name: Production dependency audit (strict)
+        continue-on-error: true
+        run: npm run audit:production
+
+      # Temporary allowlist gate: critical=0; high package count==1; exact GHSA set on miniapp/vite@5.2.8.
+      - name: Production dependency audit gate (temporary allowlist)
+        run: npm run audit:production:gate

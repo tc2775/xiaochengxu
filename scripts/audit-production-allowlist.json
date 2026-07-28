@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "task": "19-D3",
+  "status": "BLOCKED-UPSTREAM / TEMPORARY RISK ACCEPTED",
+  "temporary": true,
+  "owner": "88bi8-platform",
+  "acceptedAt": "2026-07-29",
+  "reviewBy": "2026-10-29",
+  "trackingIssue": "Task-19-D3 / upstream @dcloudio vite peer pin",
+  "description": "Strict production audit (npm run audit:production) remains unforgiving. This allowlist is only for the independent gate npm run audit:production:gate. Gate compares high-severity GHSA sets with exact equality.",
+  "rules": {
+    "criticalMustBeZero": true,
+    "vulnerablePackageCountMustEqual": 1,
+    "note": "vulnerablePackageCountMustEqual is npm metadata high package count (aggregate high), not advisory count",
+    "projects": ["server", "admin", "miniapp"],
+    "auditArgs": ["audit", "--omit=dev", "--json"],
+    "forbidAuditFixForce": true,
+    "forbidViteMajorOverride": true
+  },
+  "allowlist": [
+    {
+      "id": "miniapp-vite-5.2.8-residual-highs",
+      "project": "miniapp",
+      "scope": "miniapp",
+      "package": "vite",
+      "installedVersion": "5.2.8",
+      "severity": "high",
+      "advisories": [
+        {
+          "id": "GHSA-fx2h-pf6j-xcff",
+          "url": "https://github.com/advisories/GHSA-fx2h-pf6j-xcff",
+          "title": "vite: server.fs.deny bypass on Windows alternate paths"
+        },
+        {
+          "id": "GHSA-c27g-q93r-2cwf",
+          "url": "https://github.com/advisories/GHSA-c27g-q93r-2cwf",
+          "title": "launch-editor vulnerable to command injection via crafted request on Windows"
+        }
+      ],
+      "blockingReason": "Official @dcloudio/vite-plugin-uni@3.0.0-5010520260709002 peers vite@5.2.8 exactly. GHSA-fx2h affects vite<=6.4.2 (no Vite 5.x clear). GHSA-c27g affects vite<=5.4.8; clearing it alone still leaves GHSA-fx2h and breaks the exact peer. No official @dcloudio release peers vite>=6.4.3. Alpha-10009 rejected. Vite major overrides forbidden.",
+      "compensatingControls": [
+        "Vite is build/dev-server tooling; mp-weixin dist must not embed ViteDevServer / node_modules/vite runtime.",
+        "miniapp and admin vite.config server.host and preview.host are 127.0.0.1 only (no --host, 0.0.0.0, or LAN bind).",
+        "package.json scripts do not pass --host; CI jobs must not start Vite/uni dev servers (build + verify only).",
+        "npm run audit:production stays strict and continues to report the residual high honestly.",
+        "Do not run npm audit fix --force; do not override vite to major 6+ while on this uni pin."
+      ],
+      "exitCriteria": [
+        "Official @dcloudio/vite-plugin-uni (and matching @dcloudio/* tag) peer-allows vite>=6.4.3 (or a fixed Vite 7/8 official line).",
+        "miniapp upgrades the full official @dcloudio/* set + vite together without audit fix --force and without a vite major override hack.",
+        "npm audit --omit=dev on miniapp reports high=0 and critical=0 for this residual.",
+        "npm run audit:production passes; then remove this allowlist entry and delete or tighten audit:production:gate."
+      ]
+    }
+  ]
+}

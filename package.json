@@ -1,0 +1,10 @@
+{
+  "name": "88bi8-platform",
+  "private": true,
+  "description": "88bi8 SaaS CRM Platform (workspace root scripts only; no package dependencies)",
+  "scripts": {
+    "verify": "node scripts/verify-project.mjs",
+    "audit:production": "node scripts/audit-production.mjs",
+    "audit:production:gate": "node scripts/audit-production-gate.mjs"
+  }
+}

@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# 88bi8 CRM — Admin static site release example (env-driven)
+# Copy to a secure host path, chmod 700, run as a restricted deploy user.
+# Do not hardcode real paths, domains, tokens, or secrets.
+#
+# Required env:
+#   APP_DIR        repo root containing admin/
+#   RELEASES_DIR   directory that stores timestamped releases
+#   CURRENT_LINK   symlink path used as Nginx root
+#   ADMIN_URL      URL to check after switch (HTTP 2xx = success)
+# Optional:
+#   KEEP_RELEASES  default 5 — only removes dirs named YYYYMMDD_HHMMSS
+
+set -Eeuo pipefail
+
+log() {
+  # Never dump env file contents or secrets
+  printf '[88bi8-admin-release] %s\n' "$*" >&2
+}
+
+die() {
+  log "ERROR: $*"
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+APP_DIR="${APP_DIR:-}"
+RELEASES_DIR="${RELEASES_DIR:-}"
+CURRENT_LINK="${CURRENT_LINK:-}"
+ADMIN_URL="${ADMIN_URL:-}"
+KEEP_RELEASES="${KEEP_RELEASES:-5}"
+
+[[ -n "$APP_DIR" ]] || die "APP_DIR is required"
+[[ -n "$RELEASES_DIR" ]] || die "RELEASES_DIR is required"
+[[ -n "$CURRENT_LINK" ]] || die "CURRENT_LINK is required"
+[[ -n "$ADMIN_URL" ]] || die "ADMIN_URL is required"
+
+case "$KEEP_RELEASES" in
+  ''|*[!0-9]*|0) die "KEEP_RELEASES must be a positive integer" ;;
+esac
+
+ADMIN_SRC="${APP_DIR%/}/admin"
+[[ -d "$ADMIN_SRC" ]] || die "APP_DIR/admin does not exist"
+[[ -f "$ADMIN_SRC/package.json" ]] || die "admin/package.json not found"
+[[ -f "$ADMIN_SRC/.env.production" ]] || die "admin/.env.production not found (required for production build)"
+
+require_cmd npm
+require_cmd node
+require_cmd curl
+require_cmd ln
+require_cmd cp
+require_cmd mkdir
+require_cmd rm
+require_cmd find
+require_cmd sort
+require_cmd date
+require_cmd readlink
+require_cmd mv
+
+[[ -r "$ADMIN_SRC" ]] || die "current user cannot read admin source"
+mkdir -p "$RELEASES_DIR"
+[[ -w "$RELEASES_DIR" ]] || die "current user cannot write RELEASES_DIR"
+
+# Parent of CURRENT_LINK must be writable for atomic ln/mv
+link_parent="$(dirname -- "$CURRENT_LINK")"
+mkdir -p "$link_parent"
+[[ -w "$link_parent" ]] || die "current user cannot write CURRENT_LINK parent directory"
+
+PREVIOUS_TARGET=""
+if [[ -L "$CURRENT_LINK" ]]; then
+  PREVIOUS_TARGET="$(readlink -f -- "$CURRENT_LINK" || true)"
+elif [[ -e "$CURRENT_LINK" ]]; then
+  die "CURRENT_LINK exists and is not a symlink"
+fi
+
+stamp="$(date +%Y%m%d_%H%M%S)"
+# Only this pattern is eligible for retention cleanup
+[[ "$stamp" =~ ^[0-9]{8}_[0-9]{6}$ ]] || die "unexpected timestamp format"
+
+NEW_RELEASE="${RELEASES_DIR%/}/${stamp}"
+[[ ! -e "$NEW_RELEASE" ]] || die "release directory already exists"
+
+switch_link() {
+  local target="$1"
+  local tmp="${CURRENT_LINK}.new"
+  ln -sfn -- "$target" "$tmp"
+  mv -Tf -- "$tmp" "$CURRENT_LINK"
+}
+
+rollback_link() {
+  if [[ -n "${PREVIOUS_TARGET}" && -d "${PREVIOUS_TARGET}" ]]; then
+    log "rolling back CURRENT_LINK to previous release"
+    switch_link "$PREVIOUS_TARGET"
+    log "rollback done"
+  else
+    log "no previous symlink target available to restore"
+  fi
+}
+
+prune_old_releases() {
+  # Only delete dirs whose names are exactly YYYYMMDD_HHMMSS under RELEASES_DIR
+  mapfile -t releases < <(
+    find "$RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+      | grep -E '^[0-9]{8}_[0-9]{6}$' \
+      | sort -r
+  )
+  local keep="$KEEP_RELEASES"
+  local i=0
+  local name=""
+  for name in "${releases[@]:-}"; do
+    i=$((i + 1))
+    if [[ "$i" -gt "$keep" ]]; then
+      log "removing old release: ${name}"
+      rm -rf -- "${RELEASES_DIR%/}/${name}"
+    fi
+  done
+}
+
+log "building admin"
+cd "$ADMIN_SRC"
+
+# Build failures exit here (set -e) — symlink is not switched yet
+npm ci
+npm run build
+
+[[ -f "$ADMIN_SRC/dist/index.html" ]] || die "dist/index.html missing after build"
+
+log "copying dist to new release directory"
+mkdir -p "$NEW_RELEASE"
+cp -a -- "$ADMIN_SRC/dist/." "$NEW_RELEASE/"
+[[ -f "$NEW_RELEASE/index.html" ]] || die "index.html missing in release directory"
+
+log "switching CURRENT_LINK atomically"
+switch_link "$NEW_RELEASE"
+
+http_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$ADMIN_URL" || true)"
+case "$http_code" in
+  2??)
+    log "admin health ok http=${http_code}"
+    ;;
+  *)
+    log "admin health failed http=${http_code:-none}"
+    log "troubleshoot: check Nginx root -> CURRENT_LINK, try_files, TLS, and build assets"
+    log "troubleshoot: ls -l CURRENT_LINK ; readlink -f CURRENT_LINK"
+    rollback_link
+    die "ADMIN_URL health check failed"
+    ;;
+esac
+
+prune_old_releases
+
+log "release success"
+log "release_dir_name=${stamp}"
+log "keep_releases=${KEEP_RELEASES}"
+printf 'release=%s\nhttp=%s\n' "$stamp" "$http_code"
+exit 0

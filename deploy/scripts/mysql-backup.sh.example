@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# 88bi8 CRM — MySQL backup example (placeholders / env-driven)
+# Copy to a secure host path, chmod +x, set env vars. Do not hardcode secrets.
+#
+# Required env:
+#   DB_NAME       database name
+#   MYSQL_CNF     path to client.cnf (chmod 600)
+#   BACKUP_DIR    directory for .sql.gz files
+# Optional:
+#   RETENTION_DAYS  default 7 — only deletes this project's backup filename pattern
+
+set -euo pipefail
+
+readonly BACKUP_PREFIX="88bi8-crm"
+
+log() {
+  # Never print passwords or cnf contents
+  printf '[88bi8-backup] %s\n' "$*" >&2
+}
+
+die() {
+  log "ERROR: $*"
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+DB_NAME="${DB_NAME:-}"
+MYSQL_CNF="${MYSQL_CNF:-}"
+BACKUP_DIR="${BACKUP_DIR:-}"
+RETENTION_DAYS="${RETENTION_DAYS:-7}"
+
+[[ -n "$DB_NAME" ]] || die "DB_NAME is required"
+[[ -n "$MYSQL_CNF" ]] || die "MYSQL_CNF is required"
+[[ -n "$BACKUP_DIR" ]] || die "BACKUP_DIR is required"
+[[ -f "$MYSQL_CNF" ]] || die "MYSQL_CNF file not found"
+[[ -r "$MYSQL_CNF" ]] || die "MYSQL_CNF is not readable"
+
+case "$RETENTION_DAYS" in
+  ''|*[!0-9]*) die "RETENTION_DAYS must be a non-negative integer" ;;
+esac
+
+require_cmd mysqldump
+require_cmd gzip
+require_cmd find
+require_cmd date
+
+umask 077
+mkdir -p "$BACKUP_DIR"
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+outfile="${BACKUP_DIR%/}/${BACKUP_PREFIX}-${DB_NAME}-${stamp}.sql.gz"
+tmpfile="${outfile}.partial"
+
+cleanup_partial() {
+  rm -f "$tmpfile"
+}
+trap cleanup_partial EXIT
+
+log "starting backup db=${DB_NAME} retention_days=${RETENTION_DAYS}"
+
+# Credentials come only from --defaults-extra-file (not argv -p...)
+mysqldump \
+  --defaults-extra-file="$MYSQL_CNF" \
+  --single-transaction \
+  --quick \
+  --routines \
+  --triggers \
+  --events \
+  --databases "$DB_NAME" \
+  | gzip -c >"$tmpfile"
+
+[[ -s "$tmpfile" ]] || die "backup produced empty file"
+mv -f "$tmpfile" "$outfile"
+trap - EXIT
+
+log "backup ok: ${outfile}"
+
+# Retention: only delete this project's compressed dumps matching our prefix
+if [[ "$RETENTION_DAYS" -gt 0 ]]; then
+  find "$BACKUP_DIR" -maxdepth 1 -type f \
+    -name '88bi8-crm-*.sql.gz' \
+    -mtime "+${RETENTION_DAYS}" \
+    -print -delete \
+    | while IFS= read -r old; do
+        [[ -n "$old" ]] && log "removed expired backup: ${old}"
+      done || true
+fi
+
+printf '%s\n' "$outfile"
+exit 0

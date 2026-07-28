@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# 88bi8 CRM — Linux production release example (env-driven)
+# Copy to a secure host path, chmod 700, run as a restricted deploy user.
+# Do not hardcode real paths, domains, passwords, JWT secrets, or tokens.
+#
+# Required env:
+#   APP_DIR         application root that contains server/ (placeholder on host)
+#   SERVICE_NAME    systemd unit name (e.g. 88bi8-crm-server)
+#   HEALTH_URL      full URL for GET /api/health/live
+#   READY_URL       full URL for GET /api/health/ready
+#   ENV_FILE        production EnvironmentFile path (chmod 600)
+# Optional:
+#   HEALTH_RETRIES  default 20
+#   HEALTH_SLEEP_SEC default 2
+
+set -Eeuo pipefail
+
+log() {
+  # Never print env file contents, secrets, or tokens
+  printf '[88bi8-release] %s\n' "$*" >&2
+}
+
+die() {
+  log "ERROR: $*"
+  exit 1
+}
+
+print_diag_commands() {
+  log "inspect service: sudo systemctl status ${SERVICE_NAME}"
+  log "inspect logs:    sudo journalctl -u ${SERVICE_NAME} -n 200 --no-pager"
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+APP_DIR="${APP_DIR:-}"
+SERVICE_NAME="${SERVICE_NAME:-}"
+HEALTH_URL="${HEALTH_URL:-}"
+READY_URL="${READY_URL:-}"
+ENV_FILE="${ENV_FILE:-}"
+HEALTH_RETRIES="${HEALTH_RETRIES:-20}"
+HEALTH_SLEEP_SEC="${HEALTH_SLEEP_SEC:-2}"
+
+[[ -n "$APP_DIR" ]] || die "APP_DIR is required"
+[[ -n "$SERVICE_NAME" ]] || die "SERVICE_NAME is required"
+[[ -n "$HEALTH_URL" ]] || die "HEALTH_URL is required"
+[[ -n "$READY_URL" ]] || die "READY_URL is required"
+[[ -n "$ENV_FILE" ]] || die "ENV_FILE is required"
+
+[[ -d "$APP_DIR" ]] || die "APP_DIR does not exist"
+[[ -f "$APP_DIR/server/package.json" ]] || die "server/package.json not found under APP_DIR"
+[[ -f "$ENV_FILE" ]] || die "ENV_FILE does not exist"
+[[ -r "$APP_DIR" ]] || die "current user cannot read APP_DIR"
+[[ -w "$APP_DIR/server" ]] || die "current user cannot write APP_DIR/server"
+[[ -r "$ENV_FILE" ]] || die "current user cannot read ENV_FILE"
+
+case "$HEALTH_RETRIES" in
+  ''|*[!0-9]*|0) die "HEALTH_RETRIES must be a positive integer" ;;
+esac
+case "$HEALTH_SLEEP_SEC" in
+  ''|*[!0-9]*) die "HEALTH_SLEEP_SEC must be a non-negative integer" ;;
+esac
+
+require_cmd npm
+require_cmd node
+require_cmd npx
+require_cmd systemctl
+require_cmd curl
+require_cmd sudo
+require_cmd date
+
+wait_http_ok() {
+  local label="$1"
+  local url="$2"
+  local i=1
+  local code=""
+  while [[ "$i" -le "$HEALTH_RETRIES" ]]; do
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$url" || true)"
+    if [[ "$code" == "200" ]]; then
+      log "${label}=ok http=${code}"
+      return 0
+    fi
+    log "${label}=waiting attempt=${i}/${HEALTH_RETRIES} http=${code:-none}"
+    sleep "$HEALTH_SLEEP_SEC"
+    i=$((i + 1))
+  done
+  log "${label}=failed after ${HEALTH_RETRIES} attempts"
+  return 1
+}
+
+RELEASE_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+log "release start at ${RELEASE_STARTED_AT}"
+log "service=${SERVICE_NAME}"
+log "app_dir configured (path not echoed for safety beyond checks)"
+
+cd "$APP_DIR/server"
+
+log "npm ci"
+npm ci
+
+log "prisma generate"
+npx prisma generate
+
+log "npm run build"
+npm run build
+
+# Migration MUST succeed before service restart. On failure, set -e exits here.
+log "prisma migrate deploy"
+npx prisma migrate deploy
+
+log "restarting service"
+sudo systemctl restart "$SERVICE_NAME"
+
+LIVE_STATUS="fail"
+READY_STATUS="fail"
+
+if wait_http_ok "live" "$HEALTH_URL"; then
+  LIVE_STATUS="ok"
+else
+  print_diag_commands
+  die "health live check failed"
+fi
+
+if wait_http_ok "ready" "$READY_URL"; then
+  READY_STATUS="ok"
+else
+  print_diag_commands
+  die "health ready check failed"
+fi
+
+RELEASE_FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+log "release success"
+log "released_at=${RELEASE_FINISHED_AT}"
+log "service=${SERVICE_NAME}"
+log "live=${LIVE_STATUS}"
+log "ready=${READY_STATUS}"
+
+printf 'released_at=%s\nservice=%s\nlive=%s\nready=%s\n' \
+  "$RELEASE_FINISHED_AT" "$SERVICE_NAME" "$LIVE_STATUS" "$READY_STATUS"
+
+exit 0
