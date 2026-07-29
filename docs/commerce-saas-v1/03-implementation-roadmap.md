@@ -1,8 +1,8 @@
 # 03 — 实施路线图（Implementation Roadmap）
 
-> 目标：可执行、可验收、可拆给 Cursor 逐条推进。  
-> **禁止**一次性重写整个仓库。每个小任务应单一目标、边界清晰、可独立验证。  
-> 分支：`commerce-saas-v1`；CRM 基线标签：`crm-demo-baseline`。  
+> 目标：可执行、可验收、可拆给 Cursor 逐条推进。
+> **禁止**一次性重写整个仓库。每个小任务应单一目标、边界清晰、可独立验证。
+> 分支：`commerce-saas-v1`；CRM 基线标签：`crm-demo-baseline`。
 > **第一个代码阶段不是开发商城页面**，顺序见下文「Phase 0 执行顺序」。
 
 ---
@@ -16,20 +16,20 @@
 | **Phase 2** | 会员与基础营销 | 提升复购与转化 |
 | **Phase 3** | 多门店、装修、分销、开放平台 | 规模化与生态 |
 
-依赖关系：Phase 0 → Phase 1 → Phase 2 → Phase 3。  
+依赖关系：Phase 0 → Phase 1 → Phase 2 → Phase 3。
 Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### Phase 0 执行顺序（强制）
 
-编码阶段必须按下列顺序推进，**禁止**一开始就做商城页面。  
+编码阶段必须按下列顺序推进，**禁止**一开始就做商城页面。
 交易金额、库存预占、状态机以 **`04-trade-state-machines.md`** 为准。
 
-1. **P0-T01** → **P0-T02**：测试基线与 CI 门禁  
-2. **P0-S01** → **P0-S02** → **P0-S03** → **P0-S04**：安全与旧 CRM 只读隔离  
-3. **P0-B01** → **P0-B06**：金额/单号约定、隔离、Store、身份、交易 Schema、PaymentProvider  
+1. **P0-T01** → **P0-T02**：测试基线与 CI 门禁
+2. **P0-S01** → **P0-S02** → **P0-S03** → **P0-S04**：安全与旧 CRM 只读隔离
+3. **P0-B01** → **P0-B06**：金额/单号约定、隔离、Store、身份、交易 Schema、PaymentProvider
 4. **再进入** Phase 1（商品与交易闭环）
 
-**明确废弃（不再投入）**：修复旧 CRM Order 的服务端计价、库存扣减、按日计数订单号。  
+**明确废弃（不再投入）**：修复旧 CRM Order 的服务端计价、库存扣减、按日计数订单号。
 这些风险通过 **P0-S03 只读隔离** 处理，新规则落在 TradeOrder（`04` + P0-B01/B05）。
 
 ---
@@ -38,55 +38,55 @@ Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### 阶段目标
 
-- 先有可跑的自动化测试安全网与 CI 门禁  
-- 堵住微信 Demo 绑定、JWT 失效滞后、生产 Mock 支付  
-- **旧 CRM Order 只读隔离**（不修其计价/库存/单号）  
-- 落地金额「分」、全局订单号约定、Tenant/Store 隔离、身份边界、Trade/Payment/Inventory Schema、PaymentProvider + Fake  
+- 先有可跑的自动化测试安全网与 CI 门禁
+- 堵住微信 Demo 绑定、JWT 失效滞后、生产 Mock 支付
+- **旧 CRM Order 只读隔离**（不修其计价/库存/单号）
+- 落地金额「分」、全局订单号约定、Tenant/Store 隔离、身份边界、Trade/Payment/Inventory Schema、PaymentProvider + Fake
 - **不**交付消费者商城完整 UI（属 Phase 1）
 
 ### 后端模块
 
-- 测试基线；auth 去 Demo；JWT 查库；CRM Order 写路径冻结  
-- 约定与 schema：金额分、orderNo、Store、身份边界、Trade* / Payment / Inventory  
+- 测试基线；auth 去 Demo；JWT 查库；CRM Order 写路径冻结
+- 约定与 schema：金额分、orderNo、Store、身份边界、Trade* / Payment / Inventory
 - PaymentProvider 接口 + 仅测试可用的 Fake（正式微信 v3 在 Phase 1）
 
 ### Admin / Miniapp
 
-- Phase 0 **不**重建商城页面  
-- CRM 菜单迁移期仍可存在（查询只读）；待 Phase 1 验收后再隐藏  
+- Phase 0 **不**重建商城页面
+- CRM 菜单迁移期仍可存在（查询只读）；待 Phase 1 验收后再隐藏
 
 ### 数据库变更
 
-- 引入 `Store`（每 Tenant 默认一店）；**不删** CRM 表  
-- Phase 0 末落地 TradeOrder/Payment/Inventory 等新表（见 P0-B05）  
-- 旧 `Order`：**只读**，不改造成 TradeOrder  
+- 引入 `Store`（每 Tenant 默认一店）；**不删** CRM 表
+- Phase 0 末落地 TradeOrder/Payment/Inventory 等新表（见 P0-B05）
+- 旧 `Order`：**只读**，不改造成 TradeOrder
 
 ### API
 
-- 加固 auth；冻结 CRM order 写接口  
-- Store / 身份 / 交易域 API 可先骨架  
+- 加固 auth；冻结 CRM order 写接口
+- Store / 身份 / 交易域 API 可先骨架
 
 ### 测试要求
 
-- auth / CRM order 只读 / 租户隔离 / Fake Provider 合同测试  
-- 交易状态机与预占库存的完整 e2e 属 Phase 1（以 `04` 为准）  
+- auth / CRM order 只读 / 租户隔离 / Fake Provider 合同测试
+- 交易状态机与预占库存的完整 e2e 属 Phase 1（以 `04` 为准）
 
 ### 验收标准
 
-- [ ] 自动化测试基线纳入 CI（不仅 health）  
-- [ ] 生产配置下微信不再绑定 demo sales  
-- [ ] 禁用用户 / 角色变更即时生效  
-- [ ] CRM Order 新增/修改/删除被拒绝；查询仍可用；不计入新商城 GMV  
-- [ ] 生产拒绝 Mock 支付 / 前端直标已付  
-- [ ] Store 默认店存在；Tenant≠Store；三类身份边界清晰  
-- [ ] Trade/Payment/Inventory Schema 与 `04` 字段对齐（分、预占、状态枚举）  
-- [ ] Fake Provider 仅测试可用；`npm run verify` 通过  
+- [ ] 自动化测试基线纳入 CI（不仅 health）
+- [ ] 生产配置下微信不再绑定 demo sales
+- [ ] 禁用用户 / 角色变更即时生效
+- [ ] CRM Order 新增/修改/删除被拒绝；查询仍可用；不计入新商城 GMV
+- [ ] 生产拒绝 Mock 支付 / 前端直标已付
+- [ ] Store 默认店存在；Tenant≠Store；三类身份边界清晰
+- [ ] Trade/Payment/Inventory Schema 与 `04` 字段对齐（分、预占、状态枚举）
+- [ ] Fake Provider 仅测试可用；`npm run verify` 通过
 
 ### 主要风险
 
-- 冻结 CRM 写影响 Demo「开单」演示（可接受，安全优先）  
-- JWT 查库增加压力  
-- Schema 大迁移需分批回滚预案  
+- 冻结 CRM 写影响 Demo「开单」演示（可接受，安全优先）
+- JWT 查库增加压力
+- Schema 大迁移需分批回滚预案
 
 ### Phase 0 可执行小任务（强制顺序）
 
@@ -252,26 +252,26 @@ Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### 后端模块（新建/重构）
 
-- catalog（类目/SPU/SKU/库存）  
-- cart、trade（TradeOrder）、payment（微信 v3 + Fake）、fulfillment、aftersale  
-- consumer-auth、member  
-- merchant-staff（演进 User）  
-- **`platform-admin` 独立应用**（最小 API + 前端）  
-- billing（订阅权益对齐商城）  
+- catalog（类目/SPU/SKU/库存）
+- cart、trade（TradeOrder）、payment（微信 v3 + Fake）、fulfillment、aftersale
+- consumer-auth、member
+- merchant-staff（演进 User）
+- **`platform-admin` 独立应用**（最小 API + 前端）
+- billing（订阅权益对齐商城）
 
 ### Admin 页面（`admin/`）
 
-- 商品列表/编辑、库存  
-- 交易订单列表/发货  
-- 售后处理  
-- 店铺设置、员工  
-- 会员列表  
-- 经营概览（支付 GMV）  
-- **验收后隐藏** CRM 客户/销售/跟进菜单  
+- 商品列表/编辑、库存
+- 交易订单列表/发货
+- 售后处理
+- 店铺设置、员工
+- 会员列表
+- 经营概览（支付 GMV）
+- **验收后隐藏** CRM 客户/销售/跟进菜单
 
 ### Miniapp 页面（消费者，重建）
 
-必含：首页、分类、商品详情、购物车、确认订单、地址、支付结果、订单中心、订单详情、基础售后。  
+必含：首页、分类、商品详情、购物车、确认订单、地址、支付结果、订单中心、订单详情、基础售后。
 **不含**员工工作台/我的客户/销售业绩。商家移动工作台 **非 P1**。
 
 ### 平台端（`platform-admin/`）
@@ -280,37 +280,37 @@ Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### 数据库变更
 
-- 按 `02-domain-model-and-migration.md` 落地 P1 必需表  
-- 旧 CRM Order **只读保留**  
+- 按 `02-domain-model-and-migration.md` 落地 P1 必需表
+- 旧 CRM Order **只读保留**
 
 ### API（示例前缀）
 
-- `/catalog/*` `/cart/*` `/trade/*` `/pay/*` `/fulfillment/*` `/aftersale/*` `/consumer/auth/*` `/platform/*`  
+- `/catalog/*` `/cart/*` `/trade/*` `/pay/*` `/fulfillment/*` `/aftersale/*` `/consumer/auth/*` `/platform/*`
 
 ### 测试要求
 
-- 严格按 `04`：下单预占、支付确认/释放、超时先关微信单、回调与超时竞争、退款幂等、退货入库不自动加库存  
-- 签名/金额校验；租户与店铺隔离；Fake + 微信沙箱策略  
+- 严格按 `04`：下单预占、支付确认/释放、超时先关微信单、回调与超时竞争、退款幂等、退货入库不自动加库存
+- 签名/金额校验；租户与店铺隔离；Fake + 微信沙箱策略
 
 ### 验收标准
 
-- [ ] 完整走通：上架→加购→**微信 v3 支付**→发货→（可选）售后退款  
-- [ ] 状态机与库存流水符合 `04`  
-- [ ] 生产无 Mock 直标已支付；测试可用 Fake  
-- [ ] GMV 仅统计 TradeOrder 支付成功；CRM Order 不计入  
-- [ ] Admin 已隐藏 CRM 主菜单（或等价不可达）  
-- [ ] verify + 交易 e2e 通过  
+- [ ] 完整走通：上架→加购→**微信 v3 支付**→发货→（可选）售后退款
+- [ ] 状态机与库存流水符合 `04`
+- [ ] 生产无 Mock 直标已支付；测试可用 Fake
+- [ ] GMV 仅统计 TradeOrder 支付成功；CRM Order 不计入
+- [ ] Admin 已隐藏 CRM 主菜单（或等价不可达）
+- [ ] verify + 交易 e2e 通过
 
 ### 依赖
 
-- Phase 0 全部完成（T01–T02、S01–S04、B01–B06）  
-- 蓝图 `04` 已产品验收  
+- Phase 0 全部完成（T01–T02、S01–S04、B01–B06）
+- 蓝图 `04` 已产品验收
 
 ### 主要风险
 
-- 微信支付商户号与小程序资质  
-- Miniapp 全面重建工作量大  
-- 预占与超时/回调并发  
+- 微信支付商户号与小程序资质
+- Miniapp 全面重建工作量大
+- 预占与超时/回调并发
 
 ### Phase 1 可执行小任务列表
 
@@ -342,19 +342,19 @@ Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### 范围摘要
 
-- 会员等级/积分  
-- 优惠券、满减  
-- 真实经营报表替换 Mock  
-- 订阅消息  
-- 若做商家移动履约 → **独立 Merchant Assistant**（非消费者 miniapp）  
+- 会员等级/积分
+- 优惠券、满减
+- 真实经营报表替换 Mock
+- 订阅消息
+- 若做商家移动履约 → **独立 Merchant Assistant**（非消费者 miniapp）
 
 ### 验收（摘要）
 
-- 优惠券服务端计价正确；报表来自支付成功；复购率可统计  
+- 优惠券服务端计价正确；报表来自支付成功；复购率可统计
 
 ### 风险
 
-- 优惠与库存并发  
+- 优惠与库存并发
 
 ---
 
@@ -366,27 +366,27 @@ Phase 1 未验收前，不启动 Phase 2 主开发。
 
 ### 范围摘要
 
-- 一商户多 Store；员工按店授权  
-- 店铺装修、分销、Open API  
+- 一商户多 Store；员工按店授权
+- 店铺装修、分销、Open API
 
 ### 验收（摘要）
 
-- 多店不串店；开放平台鉴权与配额  
+- 多店不串店；开放平台鉴权与配额
 
 ### 风险
 
-- 复杂度陡增  
+- 复杂度陡增
 
 ---
 
 ## 跨阶段工程约束（写给执行者）
 
-1. 在 `commerce-saas-v1` 分支开发；保留 `crm-demo-baseline` 可回退对照。  
-2. 每任务单一目标；不混入无关重构。  
-3. 不 `audit fix --force`；不擅自升 Uni/Vite 大版本（Task 19-D3）。  
-4. Mock 支付不得进入生产验收；不得前端直标已支付。  
-5. 不删除 CRM 旧表直至产品书面批准 migration 清理。  
-6. `platform-admin/` 与 `admin/` 身份边界不得打通伪装。  
+1. 在 `commerce-saas-v1` 分支开发；保留 `crm-demo-baseline` 可回退对照。
+2. 每任务单一目标；不混入无关重构。
+3. 不 `audit fix --force`；不擅自升 Uni/Vite 大版本（Task 19-D3）。
+4. Mock 支付不得进入生产验收；不得前端直标已支付。
+5. 不删除 CRM 旧表直至产品书面批准 migration 清理。
+6. `platform-admin/` 与 `admin/` 身份边界不得打通伪装。
 
 ---
 

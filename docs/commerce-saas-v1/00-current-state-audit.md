@@ -1,7 +1,7 @@
 # 00 — 现状审计报告（Current State Audit）
 
-> 基于仓库真实代码的只读审计。审计日期依据仓库当前提交 `a1a344a`（基线标签 `crm-demo-baseline`）。  
-> **结论先行：当前系统是「多租户销售型 CRM SaaS」，不是消费者商城 SaaS。**  
+> 基于仓库真实代码的只读审计。审计日期依据仓库当前提交 `a1a344a`（基线标签 `crm-demo-baseline`）。
+> **结论先行：当前系统是「多租户销售型 CRM SaaS」，不是消费者商城 SaaS。**
 > 产品决策已在 Task 0.1 固化，详见 `01-product-blueprint.md` §0；实施分支 `commerce-saas-v1`。
 
 ---
@@ -81,7 +81,7 @@ API：`api/auth.ts`、`customer.ts`、`order.ts`、`billing.ts` —— 均为真
 
 ### 2.4 Database（Prisma）
 
-已有模型：`Tenant`、`User`、`OperationLog`、`Customer`、`FollowRecord`、`SalesProfile`、`Product`、`Order`、`OrderItem`、`Plan`、`Subscription`、`BillingOrder`。  
+已有模型：`Tenant`、`User`、`OperationLog`、`Customer`、`FollowRecord`、`SalesProfile`、`Product`、`Order`、`OrderItem`、`Plan`、`Subscription`、`BillingOrder`。
 详见 `server/prisma/schema.prisma`。
 
 缺失（电商必需）：`Store`、`Staff`（独立于 User）、`ConsumerIdentity`、`StoreMember`、`Category`、`ProductSPU/SKU`、`Inventory`、`Cart`、`Address`、`Payment`、`Shipment`、`Refund/AfterSale`、`UsageRecord` 等。
@@ -278,10 +278,10 @@ API：`api/auth.ts`、`customer.ts`、`order.ts`、`billing.ts` —— 均为真
 
 ## 9. 审计总结（给产品与架构决策）
 
-1. **产品错位已坐实**：代码交付的是 CRM，目标是电商 SaaS —— 不能靠「继续加 CRM 页面」到达目标。  
-2. **交易安全未达标**：金额客户端可控、库存不扣、单号弱、支付 Mock —— 不可作为真钱交易上线。  
-3. **身份模型不足**：只有租户员工 `User`；无平台运营用户、无消费者身份。  
-4. **SaaS 订阅有雏形但不够**：缺店铺、权益细项、用量、真支付。  
+1. **产品错位已坐实**：代码交付的是 CRM，目标是电商 SaaS —— 不能靠「继续加 CRM 页面」到达目标。
+2. **交易安全未达标**：金额客户端可控、库存不扣、单号弱、支付 Mock —— 不可作为真钱交易上线。
+3. **身份模型不足**：只有租户员工 `User`；无平台运营用户、无消费者身份。
+4. **SaaS 订阅有雏形但不够**：缺店铺、权益细项、用量、真支付。
 5. **可演进路径存在**：Tenant/Auth/Billing 骨架可复用；Order/Product/小程序需按商城域重建或大幅改造。
 
 ---

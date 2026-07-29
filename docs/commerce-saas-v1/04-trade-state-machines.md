@@ -1,6 +1,6 @@
 # 04 — 交易状态机与库存/支付规则（Trade State Machines）
 
-> 本文档为 Task 0.3 固化产物。进入 Phase 0/1 交易相关编码前，必须以本文为准。  
+> 本文档为 Task 0.3 固化产物。进入 Phase 0/1 交易相关编码前，必须以本文为准。
 > 分支：`commerce-saas-v1`。不修改业务代码与 Schema（本轮仅文档）。
 
 状态机表格列含义：
@@ -46,12 +46,12 @@ payableAmountCents =
 
 ### 1.3 强制规则
 
-1. 商品单价只能由服务端根据**有效且可售**的 SKU 读取（`priceCents`）。  
-2. 前端只提交 **SKU ID + 数量**（及地址等非价格字段），**不得**提交可信成交价。  
-3. 服务端生成 TradeOrder 前**重新计算**全部金额。  
-4. 运费由服务端按 Store 配置计算；P1 仅支持 **免运费** 或 **固定运费**（`shippingAmountCents`）。  
-5. 订单必须保存快照：商品名称、SKU 规格、单价、数量、图片、行金额与订单级金额。  
-6. 支付回调金额必须等于订单 **待支付金额**（通常为 `payableAmountCents - paidAmountCents` 在待支付时即 `payableAmountCents`）。  
+1. 商品单价只能由服务端根据**有效且可售**的 SKU 读取（`priceCents`）。
+2. 前端只提交 **SKU ID + 数量**（及地址等非价格字段），**不得**提交可信成交价。
+3. 服务端生成 TradeOrder 前**重新计算**全部金额。
+4. 运费由服务端按 Store 配置计算；P1 仅支持 **免运费** 或 **固定运费**（`shippingAmountCents`）。
+5. 订单必须保存快照：商品名称、SKU 规格、单价、数量、图片、行金额与订单级金额。
+6. 支付回调金额必须等于订单 **待支付金额**（通常为 `payableAmountCents - paidAmountCents` 在待支付时即 `payableAmountCents`）。
 7. 任何金额不一致 → **不得**自动标记支付成功。
 
 ---
@@ -75,31 +75,31 @@ version                 # 乐观锁版本
 
 ### 2.2 预占（创建 TradeOrder）
 
-1. 在**同一数据库事务**内，对订单涉及的每个 SKU 原子预占。  
-2. 条件必须保证：`availableQuantity >= purchaseQuantity`（实现上用条件更新，例如  
-   `UPDATE ... SET reservedQuantity = reservedQuantity + :q, version = version + 1  
-   WHERE skuId = :id AND version = :v AND (onHandQuantity - reservedQuantity) >= :q`）。  
-3. **禁止**「先 SELECT 库存再无条件 UPDATE」。  
-4. 任一 SKU 预占失败 → **整笔订单创建事务回滚**。  
-5. 预占幂等键建议：`reserve:{tradeOrderNo}:{skuId}` 或订单明细行 ID（创建后回填流水）。  
+1. 在**同一数据库事务**内，对订单涉及的每个 SKU 原子预占。
+2. 条件必须保证：`availableQuantity >= purchaseQuantity`（实现上用条件更新，例如
+   `UPDATE ... SET reservedQuantity = reservedQuantity + :q, version = version + 1
+   WHERE skuId = :id AND version = :v AND (onHandQuantity - reservedQuantity) >= :q`）。
+3. **禁止**「先 SELECT 库存再无条件 UPDATE」。
+4. 任一 SKU 预占失败 → **整笔订单创建事务回滚**。
+5. 预占幂等键建议：`reserve:{tradeOrderNo}:{skuId}` 或订单明细行 ID（创建后回填流水）。
 6. 默认**支付有效期 15 分钟**（可未来由 Store 配置覆盖）；订单记录 `payExpireAt`。
 
 ### 2.3 确认（支付成功）
 
-- 将预占转为已售：`reservedQuantity -= q`，`onHandQuantity -= q`（或等价「预占转已售」原子操作）。  
-- 幂等键：`confirm:{paymentId}` / `confirm:{tradeOrderNo}`。  
+- 将预占转为已售：`reservedQuantity -= q`，`onHandQuantity -= q`（或等价「预占转已售」原子操作）。
+- 幂等键：`confirm:{paymentId}` / `confirm:{tradeOrderNo}`。
 - 重复支付成功回调不得重复扣减 `onHandQuantity`。
 
 ### 2.4 释放（取消 / 超时关闭 / 支付关闭）
 
-- `reservedQuantity -= q`，`onHandQuantity` 不变。  
-- 幂等键：`release:{tradeOrderNo}`。  
+- `reservedQuantity -= q`，`onHandQuantity` 不变。
+- 幂等键：`release:{tradeOrderNo}`。
 - **仅在**确认支付未成功且订单进入 `CANCELLED` 后执行（见 §3 超时竞争）。
 
 ### 2.5 退货入库
 
-- **退款默认不自动恢复库存**。  
-- 仅当商家确认退货入库后：`onHandQuantity += q`，记 `RETURN_IN` 流水。  
+- **退款默认不自动恢复库存**。
+- 仅当商家确认退货入库后：`onHandQuantity += q`，记 `RETURN_IN` 流水。
 - 幂等键：`return_in:{afterSaleId}:{skuId}`。
 
 ---
@@ -110,22 +110,22 @@ version                 # 乐观锁版本
 
 正确流程：
 
-1. 检查本地 TradeOrder 仍为 `PENDING_PAYMENT`。  
-2. 调用微信支付 **关闭订单**（或查询后关闭）。  
-3. 若微信返回**已支付** → 转入支付成功处理（`PENDING_PAYMENT → PAID` + 库存确认），**不得**取消。  
-4. 仅当确认微信侧已关闭或未支付 → 本地订单 `CANCELLED` + **释放预占库存**。  
-5. 支付回调与超时关闭通过 **条件更新 / version** 竞争；最终只能有一个成功终态路径。  
+1. 检查本地 TradeOrder 仍为 `PENDING_PAYMENT`。
+2. 调用微信支付 **关闭订单**（或查询后关闭）。
+3. 若微信返回**已支付** → 转入支付成功处理（`PENDING_PAYMENT → PAID` + 库存确认），**不得**取消。
+4. 仅当确认微信侧已关闭或未支付 → 本地订单 `CANCELLED` + **释放预占库存**。
+5. 支付回调与超时关闭通过 **条件更新 / version** 竞争；最终只能有一个成功终态路径。
 6. 所有重复回调对渠道返回成功 ACK，但 **不重复入账、不重复扣/放库存**。
 
 ---
 
 ## 4. 新订单编号（TradeOrder）
 
-- 旧 CRM「按日 count+1」编号：**不修复、不复用**。  
-- 数据库主键（内部 id）与 **对外 orderNo** 分离。  
-- `orderNo` 使用 ULID / UUIDv7 / 雪花等**并发安全全局唯一**方案。  
-- **禁止** `count + 1`。  
-- DB **唯一约束**；冲突则有限次重试。  
+- 旧 CRM「按日 count+1」编号：**不修复、不复用**。
+- 数据库主键（内部 id）与 **对外 orderNo** 分离。
+- `orderNo` 使用 ULID / UUIDv7 / 雪花等**并发安全全局唯一**方案。
+- **禁止** `count + 1`。
+- DB **唯一约束**；冲突则有限次重试。
 - 订单号不得暴露每日销量或自增主键规律。
 
 ---
@@ -146,7 +146,7 @@ DRAFT | ON_SALE | OFF_SALE | ARCHIVED
 | OFF_SALE | ON_SALE | Staff | 同 DRAFT→ON_SALE 完整性 | 更新 status | `spu:on_sale:{id}:{ver}` | 409 |
 | OFF_SALE | ARCHIVED | Staff | — | 更新 status | `spu:archive:{id}` | 409 |
 
-**禁止**：`ARCHIVED → *`（P1）；`ON_SALE → ARCHIVED` 直接归档（须先下架）。  
+**禁止**：`ARCHIVED → *`（P1）；`ON_SALE → ARCHIVED` 直接归档（须先下架）。
 **禁止物理删除**已被订单引用的 SPU/SKU。
 
 ---
@@ -182,10 +182,10 @@ PENDING_PAYMENT → CANCELLED
 
 规则摘要：
 
-- **只有**可信支付结果可触发 `PENDING_PAYMENT → PAID`。  
-- 商家**不能**手工把未支付订单设为已支付。  
-- 已支付订单**不能**直接取消 → 必须 AfterSale。  
-- 售后/退款**不得随意覆盖**主状态；用 `refundStatus` / `afterSaleStatus` 表达。  
+- **只有**可信支付结果可触发 `PENDING_PAYMENT → PAID`。
+- 商家**不能**手工把未支付订单设为已支付。
+- 已支付订单**不能**直接取消 → 必须 AfterSale。
+- 售后/退款**不得随意覆盖**主状态；用 `refundStatus` / `afterSaleStatus` 表达。
 - 前端展示可组合计算；库内状态用枚举，禁止中文字符串随意改。
 
 ---
@@ -204,8 +204,8 @@ PENDING | SUCCEEDED | FAILED | CLOSED
 
 规则：
 
-- `SUCCEEDED` **不得**回到 `PENDING`。  
-- 同一 TradeOrder **同时只能有一笔**有效待支付 Payment。  
+- `SUCCEEDED` **不得**回到 `PENDING`。
+- 同一 TradeOrder **同时只能有一笔**有效待支付 Payment。
 - Payment 保存 `refundedAmountCents`；退款过程由 Refund 状态机负责。
 
 ---
@@ -270,7 +270,7 @@ REFUNDING | COMPLETED | CANCELLED | FAILED
 | REFUNDING | COMPLETED | System | Refund=SUCCEEDED | 更新订单 refundStatus；afterSaleStatus=COMPLETED（若无并行） | `as:done:{id}` | 等待退款 |
 | REFUNDING | FAILED | System | Refund=FAILED | AfterSale=FAILED；可人工重试退款 | `as:fail:{id}` | — |
 
-未发货全额仅退款成功后：**不得发货**；库存按 §2.4/取消逻辑已在未支付场景释放；**已支付未发货退款成功**时释放/回滚已售库存的规则：P1 对「未发货仅退款」在退款成功事务内执行 **CONFIRM 逆向**：`onHandQuantity`/`已售`回滚为可用（记流水 `RELEASE_SALE` 或等价），**不**走退货入库。  
+未发货全额仅退款成功后：**不得发货**；库存按 §2.4/取消逻辑已在未支付场景释放；**已支付未发货退款成功**时释放/回滚已售库存的规则：P1 对「未发货仅退款」在退款成功事务内执行 **CONFIRM 逆向**：`onHandQuantity`/`已售`回滚为可用（记流水 `RELEASE_SALE` 或等价），**不**走退货入库。
 （与「退货入库才加 onHand」区分：未发货无物理退货。）
 
 ### 10.2 RETURN_AND_REFUND（退货退款）
@@ -289,8 +289,8 @@ REFUNDING | COMPLETED | CANCELLED | FAILED
 
 公共规则：
 
-- 退款不得超过订单实际可退金额；多售后单汇总校验数量与金额。  
-- **退货入库必须商家确认**；退款成功**不自动**加库存（退货路径）。  
+- 退款不得超过订单实际可退金额；多售后单汇总校验数量与金额。
+- **退货入库必须商家确认**；退款成功**不自动**加库存（退货路径）。
 - AfterSale 与 Refund **分表关联**，不混为一张表。
 
 ---
@@ -352,10 +352,10 @@ TRIALING | ACTIVE | PAST_DUE | EXPIRED | CANCELLED
 
 ## 13. 文档索引
 
-- 金额/库存/编号/竞争：本文 §1–§4  
-- 八类状态机：本文 §5–§12  
-- 领域实体字段应对齐 `02-domain-model-and-migration.md`（Task 0.3 已同步修订）  
-- Phase 0 任务以 `03-implementation-roadmap.md` 修订版为准  
+- 金额/库存/编号/竞争：本文 §1–§4
+- 八类状态机：本文 §5–§12
+- 领域实体字段应对齐 `02-domain-model-and-migration.md`（Task 0.3 已同步修订）
+- Phase 0 任务以 `03-implementation-roadmap.md` 修订版为准
 
 ---
 
